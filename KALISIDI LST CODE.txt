@@ -1,0 +1,118 @@
+Map.addLayer(ROI)
+Map.centerObject(ROI,9) 
+
+//Panggil Data 
+var L8=ee.ImageCollection("LANDSAT/LC08/C02/T1_L2")
+var filter =L8.filterBounds(ROI).filterDate('2024-01-02','2024-12-24');
+print(filter);
+var minimumcloud = filter.sort('CLOUD_COVER').first()
+
+//Cloud Masking
+var cloudmask = function(img){
+  var cloudshadowBitmask = (1<<4)
+  var cloudshadowmask = (1<<3)
+  var qa = img.select('QA_PIXEL')
+  var maskshadow = qa.bitwiseAnd(cloudshadowBitmask).eq(0)
+  var maskcloud = qa.bitwiseAnd(cloudshadowmask).eq(0)
+  var mask = maskshadow.and(maskcloud)
+  return img.updateMask(mask)
+};
+var L8clear = filter.sort('CLOUD_COVER_LAND')
+                        .map(cloudmask)
+                        .first();
+
+//Scaling Citra
+var scale = function applyScaleFactors(image) {
+  var opticalBands =
+image.select('SR_B.') .multiply(0.0000275).add(-0.2);
+  var thermalBands =
+image.select('SR_B.*') .multiply(0.00341802).add(149.0);
+  return image.addBands(opticalBands, null, true)
+              .addBands(thermalBands);}
+var L8scale=scale(L8clear).clip(ROI);
+
+//Pendefinisian Band
+var bandMap={
+    SWIR: L8scale.select('SR_B6'),
+    NIR: L8scale.select('SR_B5'),
+    RED: L8scale.select('SR_B4'),
+    GREEN: L8scale.select('SR_B3')};
+
+
+//LST
+var Thermal_Band = L8scale.select('ST_B10');
+var scalingLST = Thermal_Band.multiply(0.00341802).add(149.0);
+var LST_celcius = scalingLST.subtract(273);
+Map.addLayer(LST_celcius,{min: 0, max: 40, palette:['#0112ff', '#01c4ff', '#f4f800', '#ff4101', '#ff0501']},'LST 2024');
+
+//Pendefinisian Kelas
+///LST///
+
+//Sejuk
+var sejuk = LST_celcius.gt(23) .and(LST_celcius.lt(26));
+Map.addLayer(sejuk.selfMask(), {palette: ['#01c4ff']},'Suhu Sejuk 2024');
+//Normal
+var normal = LST_celcius.gt(26) .and(LST_celcius.lt(29));
+Map.addLayer(normal.selfMask(), {palette: ['#f4f800']},'Suhu Normal 2024');
+//Panas
+var panas = LST_celcius.gt(29) .and(LST_celcius.lt(32));
+Map.addLayer(panas.selfMask(), {palette: ['#ff4101']},'Suhu Panas 2024');
+//Sangat Panas
+var sangatpanas = LST_celcius.gt(32) .and(LST_celcius.lt(50));
+Map.addLayer(panas.selfMask(), {palette: ['#ff0501']},'Suhu Sangat Panas 2024');
+
+///LST///
+
+//Sejuk
+var luassejuk = sejuk.multiply(ee.Image.pixelArea());
+var area = luassejuk.reduceRegion({
+  reducer: ee.Reducer.sum(),
+  geometry: ROI,
+  scale: 30,
+  maxPixels: 1e10
+});
+var areahectar= ee.Number(area.get('ST_B10'))
+                  .divide(1e4)
+print('Luas Sejuk 2024',areahectar)
+//Normal
+var luasnormal = normal.multiply(ee.Image.pixelArea());
+var area = luasnormal.reduceRegion({
+  reducer: ee.Reducer.sum(),
+  geometry: ROI,
+  scale: 30,
+  maxPixels: 1e10
+});
+var areahectar= ee.Number(area.get('ST_B10'))
+                  .divide(1e4)
+print('Luas Normal 2024',areahectar)
+//Panas
+var luaspanas = panas.multiply(ee.Image.pixelArea());
+var area = luaspanas.reduceRegion({
+  reducer: ee.Reducer.sum(),
+  geometry: ROI,
+  scale: 30,
+  maxPixels: 1e10
+});
+var areahectar= ee.Number(area.get('ST_B10'))
+                  .divide(1e4)
+print('Luas Panas 2024',areahectar)
+//Sangat Panas
+var luassangatpanas = sangatpanas.multiply(ee.Image.pixelArea());
+var area = luassangatpanas.reduceRegion({
+  reducer: ee.Reducer.sum(),
+  geometry: ROI,
+  scale: 30,
+  maxPixels: 1e10
+});
+var areahectar= ee.Number(area.get('ST_B10'))
+                  .divide(1e4)
+print('Luas Sangat Panas 2024',areahectar)
+
+Export.image.toDrive({
+  image:LST_celcius,
+  description: 'CLIP LST 2024',
+  region: ROI,
+  folder: 'LST',
+  scale: 25,
+  maxPixels: 1e13,
+});
